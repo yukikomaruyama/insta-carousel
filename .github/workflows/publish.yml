@@ -2,7 +2,7 @@ name: インスタに投稿する
 
 on:
   schedule:
-    - cron: "50 10 * * 1,3,5" # 月・水・金 19:50(日本時間)。数分〜数十分おくれることがある
+    - cron: "50 10 * * *" # 毎日 19:50(日本時間)に起きて、投稿日(1日おき)だけ投稿する。数分〜数十分おくれることがある
   workflow_dispatch:
     inputs:
       dry_run:
@@ -18,7 +18,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.day.outputs.go }}
+    steps:
+      - name: 今日が投稿日か確かめる(1日おき。2026-12-18が投稿日)
+        id: day
+        run: |
+          d=$(( ( $(date +%s) + 32400 ) / 86400 % 2 ))
+          if [ "$d" = "1" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; echo "今日は投稿日"; else echo "go=false" >> "$GITHUB_OUTPUT"; echo "今日はお休みの日"; fi
+
   publish:
+    needs: check
+    if: needs.check.outputs.go == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
