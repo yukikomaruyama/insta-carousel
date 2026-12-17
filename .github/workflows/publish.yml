@@ -2,7 +2,7 @@ name: インスタに投稿する
 
 on:
   schedule:
-    - cron: "50 10 * * *" # 毎日 19:50(日本時間)に起きて、投稿日(1日おき)だけ投稿する。数分〜数十分おくれることがある
+    - cron: "50 10 * * *" # 毎日 19:50(日本時間)に起きて、前回の投稿から2日以上たった日だけ投稿する(1日おき)。GitHubの都合で何時間もおくれることがある
   workflow_dispatch:
     inputs:
       dry_run:
@@ -22,12 +22,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.day.outputs.go }}
+    env:
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
     steps:
-      - name: 今日が投稿日か確かめる(1日おき。2026-12-18が投稿日)
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - name: 今日が投稿日か確かめる(前回の投稿日から2日以上たっていれば投稿)
         id: day
-        run: |
-          d=$(( ( $(date +%s) + 32400 ) / 86400 % 2 ))
-          if [ "$d" = "1" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; echo "今日は投稿日"; else echo "go=false" >> "$GITHUB_OUTPUT"; echo "今日はお休みの日"; fi
+        run: python -m src.should_post
 
   publish:
     needs: check
