@@ -2,7 +2,7 @@ name: インスタに投稿する
 
 on:
   schedule:
-    - cron: "50 * * * *" # 1時間ごとに起きる。日本時間18:00〜22:59で、前回の投稿から2日以上たっていれば投稿する(1日おき・夜中は出さない)
+    - cron: "50 * * * *" # 実際には4〜7時間おきにしか動かない。投稿日の朝8時以降に動いた回が、日本時間19時まで待って投稿する(1日おき・19〜21時)
   workflow_dispatch:
     inputs:
       dry_run:
@@ -14,11 +14,49 @@ permissions:
   contents: write
 
 concurrency:
-  group: publish
+  group: publish-${{ github.event_name }} # 待っているあいだも手動実行はできるように分ける
   cancel-in-progress: false
 
 jobs:
+  wait1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main # 待っているあいだに更新されても最新を使う
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - name: 投稿日なら19時まで待つ(1回目・最長5時間半)
+        if: github.event_name == 'schedule'
+        run: python -m src.should_post wait
+
+  wait2:
+    needs: wait1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main # 待っているあいだに更新されても最新を使う
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - name: 投稿日なら19時まで待つ(2回目・最長5時間半)
+        if: github.event_name == 'schedule'
+        run: python -m src.should_post wait
+
   check:
+    needs: wait2
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.day.outputs.go }}
@@ -26,24 +64,31 @@ jobs:
       NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main # 待っているあいだに更新されても最新を使う
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
       - run: pip install -q -r requirements.txt
-      - name: 今日が投稿日か確かめる(前回の投稿日から2日以上たっていれば投稿)
+      - name: 今日が投稿日か確かめる(前回の投稿日から2日以上・19〜21時)
         id: day
         run: python -m src.should_post
 
   publish:
     needs: check
     if: needs.check.outputs.go == 'true' || github.event_name == 'workflow_dispatch'
+    concurrency: # 予約と手動が同時に投稿しないように
+      group: publish-job
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     env:
       NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main # 待っているあいだに更新されても最新を使う
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
