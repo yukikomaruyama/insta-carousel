@@ -39,6 +39,23 @@ def account_id() -> str:
     return str(me.get("user_id") or me["id"])
 
 
+def check_access() -> None:
+    """トークンが生きていて、投稿の許可もあるかを確かめる(何も投稿しない)。"""
+    _call("GET", f"{account_id()}/content_publishing_limit", fields="quota_usage")
+
+
+def publish_container(ig: str, container_id: str, tries: int = 5) -> dict:
+    """公開する。準備がまだ(code 9007)のときだけ、少し待ってやり直す。"""
+    for attempt in range(tries):
+        try:
+            return _call("POST", f"{ig}/media_publish", creation_id=container_id)
+        except RuntimeError as e:
+            if "(code 9007," not in str(e) or attempt == tries - 1:
+                raise
+            time.sleep(20)
+    raise AssertionError
+
+
 def wait_ready(container_id: str, minutes: int = 5) -> None:
     """コンテナの準備が終わるまで待つ(公式の目安: 1分おきに最大5分)。"""
     for _ in range(minutes * 6):
@@ -71,7 +88,7 @@ def publish(image_urls: list[str], caption: str) -> dict:
         container = _call("POST", f"{ig}/media", media_type="CAROUSEL",
                           children=",".join(children), caption=caption)
     wait_ready(container["id"])
-    published = _call("POST", f"{ig}/media_publish", creation_id=container["id"])
+    published = publish_container(ig, container["id"])
     media_id = published["id"]
     try:
         permalink = _call("GET", media_id, fields="permalink").get("permalink", "")

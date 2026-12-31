@@ -149,11 +149,11 @@ calls.clear()
 run_publish()
 assert not [c for c in calls if c[0] == "ig"]
 
-# 確認だけのモードでは、何も書き換えず投稿もしない
+# 確認だけのモードでは、つながるかを確かめるだけで、何も書き換えず投稿もしない
 row["status"] = "承認"
 os.environ["DRY_RUN"] = "1"
 run_publish()
-assert not [c for c in calls if c[0] == "ig"] and row["status"] == "承認"
+assert not [c for c in calls if c[0] == "ig" and c[1] == "POST"] and row["status"] == "承認"
 
 # 本番: 画像3枚 → カルーセル → 公開。最後に「投稿済み」になる
 os.environ["DRY_RUN"] = ""
@@ -193,6 +193,8 @@ row["status"] = "承認"
 
 
 def failing(method, path, **params):
+    if method == "GET":  # つながるところまでは成功する
+        return {}
     raise RuntimeError("Instagram エラー 400: テスト")
 
 

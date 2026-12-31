@@ -35,6 +35,14 @@ def main() -> None:
 
     print(f"投稿対象: {theme or page_id}")
     print(f"画像 {len(files)} 枚 / キャプション {len(caption)} 文字")
+
+    # Instagram につながらないときは、投稿を「承認」のまま残して止まる(直れば次の回で出る)
+    try:
+        instagram.check_access()
+        print("Instagram につながりました(投稿の許可もあり)")
+    except Exception as e:
+        raise SystemExit(f"Instagram につながらないため、投稿せずに止めました(「承認」のまま): {e}")
+
     if dry:
         for f in files:
             print("  ", f)
